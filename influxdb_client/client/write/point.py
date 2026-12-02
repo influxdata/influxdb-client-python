@@ -36,13 +36,6 @@ _ESCAPE_STRING = str.maketrans({
     '\\': r'\\',
 })
 
-try:
-    import numpy as np
-
-    _HAS_NUMPY = True
-except ModuleNotFoundError:
-    _HAS_NUMPY = False
-
 
 class Point(object):
     """
@@ -361,7 +354,12 @@ def _convert_timestamp(timestamp, precision=DEFAULT_WRITE_PRECISION):
 
 
 def _np_is_subtype(value, np_type):
-    if not _HAS_NUMPY or not hasattr(value, 'dtype'):
+    if not hasattr(value, 'dtype'):
+        return False
+
+    try:
+        import numpy as np
+    except ModuleNotFoundError:
         return False
 
     if np_type == 'float':
