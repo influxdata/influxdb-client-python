@@ -9,7 +9,8 @@ import math
 import re
 
 from influxdb_client import WritePrecision
-from influxdb_client.client.write.point import _ESCAPE_KEY, _ESCAPE_STRING, _ESCAPE_MEASUREMENT, DEFAULT_WRITE_PRECISION
+from influxdb_client.client.write.point import (_ESCAPE_KEY, _ESCAPE_STRING, _ESCAPE_MEASUREMENT,
+                                                _escape_field_key, DEFAULT_WRITE_PRECISION)
 
 logger = logging.getLogger('influxdb_client.client.write.dataframe_serializer')
 
@@ -179,6 +180,9 @@ class DataframeSerializer:
                 continue
 
             # This column is a field column.
+            if data_frame.iloc[:, index].notna().any():
+                _escape_field_key(key)
+
             # Note: no comma separator is needed for the first field.
             # It's important to omit it because when the first
             # field column has no nulls, we don't run the comma-removal
