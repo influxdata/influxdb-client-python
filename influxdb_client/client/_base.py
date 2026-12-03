@@ -449,23 +449,24 @@ class _BaseWriteApi(object):
             for key, value in influxdb_client.default_tags.items():
                 self._point_settings.add_default_tag(key, value)
 
-    def _append_default_tag(self, key, val, record):
-        from influxdb_client import Point
-        if isinstance(record, bytes) or isinstance(record, str):
-            pass
-        elif isinstance(record, Point):
-            record.tag(key, val)
-        elif isinstance(record, dict):
-            record.setdefault("tags", {})
-            record.get("tags")[key] = val
-        elif isinstance(record, Iterable):
-            for item in record:
-                self._append_default_tag(key, val, item)
-
     def _append_default_tags(self, record):
-        if self._point_settings.defaultTags and record is not None:
-            for key, val in self._point_settings.defaultTags.items():
-                self._append_default_tag(key, val, record)
+        from influxdb_client import Point
+
+        default_tags = self._point_settings.defaultTags
+        if not default_tags or isinstance(record, (bytes, str)):
+            return record
+
+        if isinstance(record, Point):
+            for key, value in default_tags.items():
+                record.tag(key, value)
+        elif isinstance(record, dict):
+            record.setdefault("tags", {}).update(default_tags)
+        elif isinstance(record, Iterable) and 'DataFrame' not in type(record).__name__ \
+                and not hasattr(record, "_asdict") and not (_HAS_DATACLASS and dataclasses.is_dataclass(record)):
+            # Apply tags as the writer consumes each record, including nested iterators.
+            return (self._append_default_tags(item) for item in record)
+
+        return record
 
     def _serialize(self, record, write_precision, payload, **kwargs):
         from influxdb_client import Point

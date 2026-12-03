@@ -112,7 +112,7 @@ class WriteApiAsync(_BaseWriteApi):
 
         """  # noqa: E501
         org = get_org_query_param(org=org, client=self._influxdb_client)
-        self._append_default_tags(record)
+        record = self._append_default_tags(record)
 
         payloads = defaultdict(list)
         self._serialize(record, write_precision, payloads, precision_from_point=True, **kwargs)

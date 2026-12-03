@@ -379,7 +379,7 @@ You can use native asynchronous version of the client:
         """  # noqa: E501
         org = get_org_query_param(org=org, client=self._influxdb_client)
 
-        self._append_default_tags(record)
+        record = self._append_default_tags(record)
 
         if self._write_options.write_type is WriteType.batching:
             return self._write_batching(bucket, org, record,
