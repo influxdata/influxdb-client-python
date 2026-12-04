@@ -199,12 +199,11 @@ class QueryApiAsync(_BaseQueryApi):
         """  # noqa: E501
         org = self._org_param(org)
 
-        response = await self._post_query(org=org, query=self._create_query(query, self.default_dialect, params,
-                                                                            dataframe_query=True))
+        response = await self._post_query(org=org, query=self._create_query(query, self.default_dialect, params))
 
         return await self._to_data_frame_stream_async(data_frame_index=data_frame_index, response=response,
                                                       query_options=self._get_query_options(),
-                                                      use_extension_dtypes=use_extension_dtypes)
+                                                      use_extension_dtypes=use_extension_dtypes, query=query)
 
     async def query_raw(self, query: str, org=None, dialect=_BaseQueryApi.default_dialect, params: dict = None):
         """

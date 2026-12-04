@@ -9,6 +9,7 @@ from typing import List
 
 from influxdb_client.client.flux_table import FluxTable, FluxColumn, FluxRecord, TableList
 from influxdb_client.client.util.date_utils import get_date_helper
+from influxdb_client.client.warnings import MissingPivotFunction
 from influxdb_client.rest import _UTF_8_encoding
 
 ANNOTATION_DEFAULT = "#default"
@@ -65,18 +66,21 @@ class FluxCsvParser(object):
     def __init__(self, response, serialization_mode: FluxSerializationMode,
                  data_frame_index: List[str] = None, query_options=None,
                  response_metadata_mode: FluxResponseMetadataMode = FluxResponseMetadataMode.full,
-                 use_extension_dtypes=False) -> None:
+                 use_extension_dtypes=False, query=None) -> None:
         """
         Initialize defaults.
 
         :param response: HTTP response from a HTTP client.
                          Acceptable types: `urllib3.response.HTTPResponse`, `aiohttp.client_reqrep.ClientResponse`.
+        :param query: Original Flux query, used for applicable DataFrame pivot advice.
         """
         self._response = response
         self.tables = TableList()
         self._serialization_mode = serialization_mode
         self._response_metadata_mode = response_metadata_mode
         self._use_extension_dtypes = use_extension_dtypes
+        self._query = query
+        self._pivot_warning_checked = False
         self._data_frame_index = data_frame_index
         self._data_frame_values = []
         self._profilers = query_options.profilers if query_options is not None else None
@@ -218,6 +222,10 @@ class FluxCsvParser(object):
                     if self._serialization_mode is FluxSerializationMode.dataFrame:
                         from ..extras import pd
                         labels = list(map(lambda it: it.label, metadata.table.columns))
+                        if self._query is not None and not self._pivot_warning_checked and \
+                                {'_time', '_field', '_value'}.issubset(labels):
+                            MissingPivotFunction.print_warning(self._query)
+                            self._pivot_warning_checked = True
                         self._data_frame = pd.DataFrame(data=[], columns=labels, index=None)
                         pass
                 else:

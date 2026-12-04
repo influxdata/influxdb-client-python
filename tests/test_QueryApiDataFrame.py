@@ -258,7 +258,12 @@ class QueryDataFrameApi(BaseTest):
         self.assertEqual(5, len(_dataFrames[2]))
 
     def test_query_with_warning(self):
-        httpretty.register_uri(httpretty.POST, uri="http://localhost/api/v2/query", status=200, body='\n')
+        body = ('#datatype,string,long,dateTime:RFC3339,double,string\n'
+                '#group,false,false,false,false,true\n'
+                '#default,_result,,,,\n'
+                ',result,table,_time,_value,_field\n'
+                ',,0,2023-09-07T18:00:00Z,21.5,temperature\n')
+        httpretty.register_uri(httpretty.POST, uri="http://localhost/api/v2/query", status=200, body=body)
 
         self.client = InfluxDBClient("http://localhost", "my-token", org="my-org", enable_gzip=False)
 
