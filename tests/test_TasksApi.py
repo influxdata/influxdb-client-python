@@ -1,13 +1,29 @@
 import datetime
 import time
+import unittest
 
 import pytest
 
-from influxdb_client import PermissionResource, Permission, Task, InfluxDBClient
+from influxdb_client import PermissionResource, Permission, Task, InfluxDBClient, TasksApi
 from influxdb_client.rest import ApiException
 from tests.base_test import BaseTest
 
 TASK_FLUX = 'from(bucket: "my-bucket") |> range(start: -2m) |> last()'
+
+
+class TasksApiFluxOptionTest(unittest.TestCase):
+
+    def test_create_task_escapes_name_and_cron(self):
+        task = TasksApi._create_task(name='my "task" \\ ${x}', flux=TASK_FLUX, every=None,
+                                     cron='0 2 * * * "', org_id="org")
+
+        self.assertEqual(TASK_FLUX + ' \n\noption task = {name: "my \\"task\\" \\\\ \\${x}", '
+                                     'cron: "0 2 * * * \\""}', task.flux)
+
+    def test_create_task_every_escapes_name(self):
+        task = TasksApi._create_task(name='a"b', flux=TASK_FLUX, every="1h", cron=None, org_id="org")
+
+        self.assertEqual(TASK_FLUX + ' \n\noption task = {name: "a\\"b", every: 1h}', task.flux)
 
 
 class TasksApiTest(BaseTest):
