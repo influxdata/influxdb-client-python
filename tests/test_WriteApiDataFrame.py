@@ -260,6 +260,25 @@ class DataSerializerTest(unittest.TestCase):
             "h\\n2\\ro\\t_data,carriage\\rreturn=carriage\\nreturn,new\\nline=new\\nline,t\\tab=t\\tab l\\ne\\rv\\tel=2i 1586048400000000000",
             points[0])
 
+    def test_tag_escaping_with_null_in_column(self):
+        from influxdb_client.extras import pd
+
+        now = pd.Timestamp('2020-04-05 00:00+00:00')
+
+        data_frame = pd.DataFrame(data=[["New York", 1.0], [None, 2.0], ["a=b,c", 3.0]],
+                                  index=[now, now + timedelta(hours=1), now + timedelta(hours=2)],
+                                  columns=["city", "value"])
+
+        points = data_frame_to_list_of_points(data_frame=data_frame,
+                                              point_settings=PointSettings(),
+                                              data_frame_measurement_name='h2o',
+                                              data_frame_tag_columns=["city"])
+
+        self.assertEqual(3, len(points))
+        self.assertEqual("h2o,city=New\\ York value=1.0 1586044800000000000", points[0])
+        self.assertEqual("h2o value=2.0 1586048400000000000", points[1])
+        self.assertEqual("h2o,city=a\\=b\\,c value=3.0 1586052000000000000", points[2])
+
     def test_tags_order(self):
         from influxdb_client.extras import pd, np
 
