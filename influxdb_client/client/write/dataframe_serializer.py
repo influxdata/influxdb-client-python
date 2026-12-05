@@ -168,7 +168,7 @@ class DataframeSerializer:
                 if null_columns.iloc[index]:
                     key_value = f"""{{
                             '' if {val_format} == '' or pd.isna({val_format}) else
-                            f',{key_format}={{str({val_format}).translate(_ESCAPE_STRING)}}'
+                            f',{key_format}={{str({val_format}).translate(_ESCAPE_KEY)}}'
                         }}"""
                 else:
                     key_value = f',{key_format}={{str({val_format}).translate(_ESCAPE_KEY)}}'
