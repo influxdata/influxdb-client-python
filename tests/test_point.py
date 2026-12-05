@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from dateutil import tz
@@ -393,6 +396,28 @@ class PointTest(unittest.TestCase):
         self.assertEqual(
             "test,tag1=value1,tag2=value\2,tag3=value\\3,tag4=value\\4,tag5=value\\\\5 value=10i 1624989000000000000",
             point.to_line_protocol())
+
+    def test_import_does_not_load_numpy(self):
+        pytest.importorskip("numpy")
+
+        script = (
+            "import sys\n"
+            "from influxdb_client import Point\n"
+            "assert 'numpy' not in sys.modules, 'Importing influxdb_client loaded NumPy'\n"
+            "assert Point('sample').field('value', 1).to_line_protocol() == 'sample value=1i'\n"
+            "assert 'numpy' not in sys.modules, 'Serializing a built-in integer loaded NumPy'\n"
+        )
+        subprocess.run([sys.executable, "-c", script], check=True)
+
+    def test_unsupported_dtype_when_numpy_is_unavailable(self):
+        class UnsupportedValue:
+            dtype = "unsupported"
+
+        point = Point("sample").field("value", UnsupportedValue())
+
+        with patch.dict(sys.modules, {"numpy": None}):
+            with self.assertRaisesRegex(ValueError, 'field: "value" is not supported'):
+                point.to_line_protocol()
 
     def test_numpy_types(self):
         from influxdb_client.extras import np
