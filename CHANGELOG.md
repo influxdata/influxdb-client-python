@@ -19,6 +19,7 @@
 1. [#734](https://github.com/influxdata/influxdb-client-python/pull/734): Match `data_frame_timestamp_column` by exact column name, so a field whose name is part of the timestamp column name (e.g. `Open` with `OpenTime`) is no longer dropped.
 1. [#739](https://github.com/influxdata/influxdb-client-python/pull/739): Async CSV query cancellation no longer raises `AttributeError` with pre 3.11 release Python platforms.
 1. [#740](https://github.com/influxdata/influxdb-client-python/pull/740): Avoid loading NumPy when importing the client.
+1. [#741](https://github.com/influxdata/influxdb-client-python/pull/741): Escape `\`, `"` and `${` in the task name and cron of `TasksApi.create_task_every`/`create_task_cron`, so the generated Flux `option task` stays a valid string literal.
 
 ## 1.50.0 [2026-01-23]
 

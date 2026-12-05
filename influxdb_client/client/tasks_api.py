@@ -65,6 +65,11 @@ class TasksApi(object):
         raise ValueError("task or task_create_request must be not None")
 
     @staticmethod
+    def _escape_flux_string(value: str) -> str:
+        """Escape a value to be used inside a Flux string literal."""
+        return value.replace('\\', '\\\\').replace('"', '\\"').replace('${', '\\${')
+
+    @staticmethod
     def _create_task(name: str, flux: str, every, cron, org_id: str) -> Task:
 
         task = Task(id=0, name=name, org_id=org_id, status="active", flux=flux)
@@ -76,9 +81,10 @@ class TasksApi(object):
 
         if cron is not None:
             repetition += "cron: "
-            repetition += '"' + cron + '"'
+            repetition += '"' + TasksApi._escape_flux_string(cron) + '"'
 
-        flux_with_options = '{} \n\noption task = {{name: "{}", {}}}'.format(flux, name, repetition)
+        escaped_name = TasksApi._escape_flux_string(name)
+        flux_with_options = '{} \n\noption task = {{name: "{}", {}}}'.format(flux, escaped_name, repetition)
         task.flux = flux_with_options
 
         return task
