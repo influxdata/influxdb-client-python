@@ -506,10 +506,12 @@ You can use native asynchronous version of the client:
                                      precision, **kwargs)
         elif hasattr(data, "_asdict"):
             # noinspection PyProtectedMember
-            self._write_batching(bucket, org, data._asdict(), precision, **kwargs)
+            self._write_batching(bucket, org, self._point_from_object(data._asdict(), precision, **kwargs),
+                                 precision, **kwargs)
 
         elif _HAS_DATACLASS and dataclasses.is_dataclass(data):
-            self._write_batching(bucket, org, dataclasses.asdict(data), precision, **kwargs)
+            self._write_batching(bucket, org, self._point_from_object(dataclasses.asdict(data), precision, **kwargs),
+                                 precision, **kwargs)
 
         elif isinstance(data, Iterable):
             for item in data:
