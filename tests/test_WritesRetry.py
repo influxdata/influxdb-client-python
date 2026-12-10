@@ -1,3 +1,4 @@
+import threading
 import unittest
 import time
 
@@ -33,6 +34,32 @@ class TestWritesRetry(unittest.TestCase):
         self.assertEqual(retry.max_retry_delay, 145)
         self.assertEqual(retry.exponential_base, 3)
         self.assertEqual(retry.total, 8)
+
+    def test_cancel_event_interrupts_backoff_and_is_copied(self):
+        event = threading.Event()
+        retry = NonRandomMinWritesRetry(retry_interval=30, max_retry_delay=30, cancel_event=event)
+        retry = retry.increment()
+        self.assertIs(event, retry.cancel_event)
+        self.assertGreaterEqual(retry.get_backoff_time(), 30)
+
+        done = []
+
+        def sleeper():
+            try:
+                retry.sleep()
+                done.append("slept")
+            except MaxRetryError as exc:
+                done.append(str(exc.reason))
+
+        thread = threading.Thread(target=sleeper, daemon=True)
+        thread.start()
+        time.sleep(0.2)
+        self.assertTrue(thread.is_alive())
+        event.set()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(1, len(done))
+        self.assertIn("cancelled", done[0])
 
     def test_backoff_max_time(self):
         retry = NonRandomMinWritesRetry(max_retry_time=2)
