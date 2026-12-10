@@ -3,6 +3,7 @@
 # coding: utf-8
 import logging
 import os
+import threading
 import warnings
 from collections import defaultdict
 from datetime import timedelta
@@ -98,6 +99,7 @@ class WriteOptions(object):
             max_retry_time=self.max_retry_time / 1_000,
             exponential_base=self.exponential_base,
             retry_callback=kwargs.get("retry_callback", None),
+            cancel_event=kwargs.get("cancel_event", None),
             allowed_methods=["POST"])
 
     def __getstate__(self):
@@ -252,6 +254,10 @@ class WriteApi(_BaseWriteApi):
         """
         super().__init__(influxdb_client=influxdb_client, point_settings=point_settings)
         self._write_options = write_options
+        # Set from __exit__ on KeyboardInterrupt and when max_close_wait runs out.
+        # WritesRetry waits on this instead of time.sleep so the pool thread can finish
+        # and the interpreter is not stuck joining it.
+        self._retry_cancel = threading.Event()
         self._success_callback = kwargs.get('success_callback', None)
         self._error_callback = kwargs.get('error_callback', None)
         self._retry_callback = kwargs.get('retry_callback', None)
@@ -430,12 +436,54 @@ You can use native asynchronous version of the client:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        """Exit the runtime context related to this object and close the WriteApi."""
+        """Exit the runtime context related to this object and close the WriteApi.
+
+        KeyboardInterrupt is not swallowed. In-flight retries are cancelled first so
+        ``close()`` does not sit in ``max_close_wait`` until the backoff finishes, and
+        the interrupt then propagates.
+        """
+        if exc_type is KeyboardInterrupt:
+            self._cancel_background_retries()
         self.close()
+
+    def _cancel_background_retries(self):
+        cancel = getattr(self, "_retry_cancel", None)
+        if cancel is not None:
+            cancel.set()
+
+    def _retries_cancelled(self):
+        cancel = getattr(self, "_retry_cancel", None)
+        return cancel is not None and cancel.is_set()
+
+    def _release_closed_resources(self):
+        if getattr(self, "_flush_subject", None):
+            self._flush_subject.on_completed()
+            self._flush_subject.dispose()
+            self._flush_subject = None
+
+        if getattr(self, "_window_scheduler", None):
+            self._window_scheduler.executor.shutdown(wait=False)
+            self._window_scheduler = None
+
+        if getattr(self, "_disposable", None):
+            self._disposable = None
 
     def __del__(self):
         """Close WriteApi."""
-        if self._subject:
+        try:
+            self._close_batching()
+        except KeyboardInterrupt:
+            # on_completed() or the wait loop can be the main thread when Ctrl+C arrives.
+            # Cancel before the interrupt propagates, or the retry pool thread keeps the process up.
+            self._cancel_background_retries()
+            scheduler = getattr(self, "_window_scheduler", None)
+            if scheduler is not None:
+                scheduler.executor.shutdown(wait=False)
+                self._window_scheduler = None
+            raise
+
+    def _close_batching(self):
+        if getattr(self, "_subject", None):
             self._subject.on_completed()
             self._subject.dispose()
             self._subject = None
@@ -453,8 +501,12 @@ You can use native asynchronous version of the client:
             waited = 0
             sleep_period = 0.1
 
-            # Wait for writing to finish
+            # Wait for writing to finish. A cancelled retry (Ctrl+C, or max_close_wait)
+            # ends the wait: the pool thread is otherwise joined for the whole backoff
+            # and the process does not exit.
             while not self._disposable.is_disposed:
+                if self._retries_cancelled():
+                    break
                 sleep(sleep_period)
                 waited += sleep_period
 
@@ -464,20 +516,10 @@ You can use native asynchronous version of the client:
                         "Reached max_close_wait (%s seconds) waiting for batches to finish writing. Force closing",
                         max_wait_time
                     )
+                    self._cancel_background_retries()
                     break
 
-        if self._flush_subject:
-            self._flush_subject.on_completed()
-            self._flush_subject.dispose()
-            self._flush_subject = None
-
-        if self._window_scheduler:
-            self._window_scheduler.executor.shutdown(wait=False)
-            self._window_scheduler = None
-
-        if self._disposable:
-            self._disposable = None
-        pass
+        self._release_closed_resources()
 
     def _write_batching(self, bucket, org, data,
                         precision=DEFAULT_WRITE_PRECISION,
@@ -531,7 +573,8 @@ You can use native asynchronous version of the client:
         else:
             _retry_callback_delegate = None
 
-        retry = self._write_options.to_retry_strategy(retry_callback=_retry_callback_delegate)
+        retry = self._write_options.to_retry_strategy(retry_callback=_retry_callback_delegate,
+                                                      cancel_event=getattr(self, "_retry_cancel", None))
 
         self._post_write(False, batch_item.key.bucket, batch_item.key.org, batch_item.data,
                          batch_item.key.precision, urlopen_kw={'retries': retry})
@@ -607,6 +650,7 @@ You can use native asynchronous version of the client:
         del state['_disposable']
         del state['_window_scheduler']
         del state['_write_service']
+        state.pop('_retry_cancel', None)
         return state
 
     def __setstate__(self, state):

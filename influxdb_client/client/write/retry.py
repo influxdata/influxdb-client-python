@@ -1,6 +1,7 @@
 """Implementation for Retry strategy during HTTP requests."""
 
 import logging
+import time
 from datetime import datetime, timedelta
 from itertools import takewhile
 from random import random
@@ -28,7 +29,7 @@ class WritesRetry(Retry):
     """
 
     def __init__(self, jitter_interval=0, max_retry_delay=125, exponential_base=2, max_retry_time=180, total=5,
-                 retry_interval=5, retry_callback: Callable[[Exception], int] = None, **kw):
+                 retry_interval=5, retry_callback: Callable[[Exception], int] = None, cancel_event=None, **kw):
         """
         Initialize defaults.
 
@@ -43,6 +44,10 @@ class WritesRetry(Retry):
                                                           error occurred.
                                                           The callable must accept one argument:
                                                                 - `Exception`: an retryable error
+        :param threading.Event cancel_event: when set, an in-progress backoff returns immediately and the
+                                              retry stops. The batching writer sets this on Ctrl+C and when
+                                              ``max_close_wait`` is exceeded, so a blocked retry cannot keep
+                                              the process alive.
         """
         super().__init__(**kw)
         self.jitter_interval = jitter_interval
@@ -56,6 +61,7 @@ class WritesRetry(Retry):
         # passed as ``retries`` to ``InfluxDBClient``.
         self.retry_timeout = None
         self.retry_callback = retry_callback
+        self.cancel_event = cancel_event
 
     def new(self, **kw):
         """Initialize defaults."""
@@ -71,6 +77,8 @@ class WritesRetry(Retry):
             kw['exponential_base'] = self.exponential_base
         if 'retry_callback' not in kw:
             kw['retry_callback'] = self.retry_callback
+        if 'cancel_event' not in kw:
+            kw['cancel_event'] = self.cancel_event
 
         new = super().new(**kw)
         new.retry_timeout = self.retry_timeout
@@ -119,8 +127,41 @@ class WritesRetry(Retry):
             retry_after += self._jitter_delay()
         return retry_after
 
+    def sleep(self, response=None):
+        """Sleep between retries, or stop at once when the write has been cancelled."""
+        self._raise_if_cancelled()
+        super().sleep(response)
+
+    def sleep_for_retry(self, response=None):
+        """Honour Retry-After, but wake up when the write is cancelled."""
+        retry_after = self.get_retry_after(response)
+        if retry_after:
+            self._wait_or_cancel(retry_after)
+            return True
+        return False
+
+    def _sleep_backoff(self):
+        backoff = self.get_backoff_time()
+        if backoff <= 0:
+            return
+        self._wait_or_cancel(backoff)
+
+    def _wait_or_cancel(self, seconds):
+        # Event.wait, not time.sleep: ThreadPoolExecutor joins its workers at interpreter
+        # shutdown, so a retry blocked in time.sleep keeps the process alive after close().
+        if self.cancel_event is not None:
+            if self.cancel_event.wait(seconds):
+                self._raise_if_cancelled()
+            return
+        time.sleep(seconds)
+
+    def _raise_if_cancelled(self):
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise MaxRetryError(None, "", ResponseError("write retry cancelled"))
+
     def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):
         """Return a new Retry object with incremented retry counters."""
+        self._raise_if_cancelled()
         retry_timeout = self.retry_timeout
         if retry_timeout is None:
             # First failure of a request: its retry time starts now.
