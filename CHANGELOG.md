@@ -4,6 +4,10 @@
 
 1. [#721](https://github.com/influxdata/influxdb-client-python/pull/721): Add examples for configure TLS/mTLS for the Influxdb client.
 
+### Performance
+
+1. [#691](https://github.com/influxdata/influxdb-client-python/issues/691): Reuse repeated group timestamps such as `_start` and `_stop` when parsing Flux CSV results.
+
 ### Bug Fixes
 
 1. [#706](https://github.com/influxdata/influxdb-client-python/pull/706): Use logger instead logging.
