@@ -79,6 +79,7 @@ class FluxCsvParser(object):
         self._use_extension_dtypes = use_extension_dtypes
         self._data_frame_index = data_frame_index
         self._data_frame_values = []
+        self._group_dates = {}
         self._profilers = query_options.profilers if query_options is not None else None
         self._profiler_callback = query_options.profiler_callback if query_options is not None else None
         self._async_mode = True if 'ClientResponse' in type(response).__name__ else False
@@ -285,10 +286,10 @@ class FluxCsvParser(object):
         record = FluxRecord(table_index)
 
         for fluxColumn in table.columns:
-            column_name = fluxColumn.label
             str_val = csv[fluxColumn.index + 1]
-            record.values[column_name] = self._to_value(str_val, fluxColumn)
-            record.row.append(record.values[column_name])
+            value = self._to_value(str_val, fluxColumn)
+            record.values[fluxColumn.label] = value
+            record.row.append(value)
 
         return record
 
@@ -303,7 +304,7 @@ class FluxCsvParser(object):
                         return pd.NA
                     return None
                 return None
-            return self._to_value(default_value, column)
+            str_val = default_value
 
         if "string" == column.data_type:
             return str_val
@@ -321,7 +322,18 @@ class FluxCsvParser(object):
             return base64.b64decode(str_val)
 
         if "dateTime:RFC3339" == column.data_type or "dateTime:RFC3339Nano" == column.data_type:
-            return get_date_helper().parse_date(str_val)
+            parse_date = get_date_helper().parse_date
+            if not column.group:
+                return parse_date(str_val)
+
+            # Group keys such as _start and _stop repeat on every row. Keep only
+            # the last value per column, even when streaming a large table.
+            cached = self._group_dates.get(column.index)
+            if cached is not None and cached[0] == str_val and cached[1] == parse_date:
+                return cached[2]
+            value = parse_date(str_val)
+            self._group_dates[column.index] = (str_val, parse_date, value)
+            return value
 
         if "duration" == column.data_type:
             # todo better type ?
@@ -366,6 +378,7 @@ You should use the 'record.row' to access your data instead of 'record.values' d
             i += 1
 
     def _insert_table(self, table, table_index):
+        self._group_dates.clear()
         if self._serialization_mode is FluxSerializationMode.tables:
             self.tables.insert(table_index, table)
 

@@ -3,6 +3,7 @@ import math
 import unittest
 import pandas as pd
 from io import BytesIO
+from unittest.mock import patch
 from packaging import version
 
 import pytest
@@ -11,9 +12,46 @@ from urllib3 import HTTPResponse
 from influxdb_client.client.flux_csv_parser import FluxCsvParser, FluxSerializationMode, FluxQueryException, \
     FluxResponseMetadataMode
 from influxdb_client.client.flux_table import FluxStructureEncoder, TableList
+from influxdb_client.client.util.date_utils import get_date_helper
 
 
 class FluxCsvParserTest(unittest.TestCase):
+
+    def test_reuse_group_timestamps(self):
+        data = """#datatype,string,long,dateTime:RFC3339,dateTime:RFC3339Nano,dateTime:RFC3339
+#group,false,false,true,true,false
+#default,_result,,,,
+,result,table,_start,_stop,_time
+,,0,2025-01-01T00:00:00Z,2025-01-02T00:00:00Z,2025-01-01T01:00:00Z
+,,0,2025-01-01T00:00:00Z,2025-01-02T00:00:00Z,2025-01-01T02:00:00Z
+,,1,2025-01-02T00:00:00Z,2025-01-03T00:00:00Z,2025-01-02T01:00:00Z
+"""
+        helper = get_date_helper()
+        with patch.object(helper, 'parse_date', wraps=helper.parse_date) as parse_date:
+            first, second = self._parse_to_tables(data)
+
+        # Two group timestamps per table, plus one observation time per row.
+        self.assertEqual(7, parse_date.call_count)
+        self.assertEqual(first.records[0].get_start(), first.records[1].get_start())
+        self.assertEqual(first.records[0].get_stop(), first.records[1].get_stop())
+        self.assertEqual(2, first.records[1].get_time().hour)
+        self.assertEqual(2, second.records[0].get_start().day)
+        self.assertEqual(3, second.records[0].get_stop().day)
+
+    def test_group_timestamp_respects_date_helper_change_during_stream(self):
+        data = """#datatype,string,long,dateTime:RFC3339
+#group,false,false,true
+#default,_result,,
+,result,table,_start
+,,0,2025-01-01T00:00:00Z
+,,0,2025-01-01T00:00:00Z
+"""
+        parser = self._parse(data, FluxSerializationMode.stream, FluxResponseMetadataMode.full)
+        records = parser.generator()
+        start = next(records).get_start()
+        with patch.object(get_date_helper(), 'parse_date', return_value=start.replace(hour=1)):
+            self.assertEqual(1, next(records).get_start().hour)
+        records.close()
 
     def test_one_table(self):
         data = "#datatype,string,long,dateTime:RFC3339,dateTime:RFC3339,string,string,string,string,long,long,string\n" \
