@@ -1,7 +1,9 @@
 import unittest
+from unittest import mock
 
 from urllib3 import HTTPResponse
 
+from influxdb_client.client import exceptions
 from influxdb_client.client.exceptions import InfluxDBError
 
 
@@ -34,6 +36,40 @@ class TestInfluxDBError(unittest.TestCase):
 
         response = HTTPResponse(reason='too many requests 4')
         self.assertEqual("too many requests 4", str(InfluxDBError(response=response)))
+
+    def test_message_error_key(self):
+        response = HTTPResponse(body='{"error":"compilation failed: error at @1:170"}')
+        self.assertEqual("compilation failed: error at @1:170", str(InfluxDBError(response=response)))
+
+        response = HTTPResponse(body=b'{"error":"compilation failed: error at @1:170"}')
+        self.assertEqual("compilation failed: error at @1:170", str(InfluxDBError(response=response)))
+
+        # "message" takes precedence over "error"
+        response = HTTPResponse(body='{"code":"invalid","message":"message text","error":"error text"}')
+        self.assertEqual("message text", str(InfluxDBError(response=response)))
+
+    def test_message_json_without_error_text(self):
+        # JSON without "message" and with a non-string "error" is kept as is
+        for body in ['{"code":"invalid"}', '{"error":{"code":1}}', '{"error":null}', '[{"error":"error text"}]', '{}']:
+            response = HTTPResponse(body=body)
+            self.assertEqual(body, InfluxDBError(response=response).message)
+
+    def test_message_debug_log(self):
+        logger = 'influxdb_client.client.exceptions'
+
+        with mock.patch.object(exceptions, 'logger') as mock_logger:
+            InfluxDBError(response=HTTPResponse(body='{"error":"compilation failed"}'))
+        mock_logger.debug.assert_not_called()
+
+        with self.assertLogs(logger, level='DEBUG') as logs:
+            InfluxDBError(response=HTTPResponse(body='not a JSON'))
+        self.assertEqual(1, len(logs.output))
+        self.assertIn("Cannot parse error response to JSON", logs.output[0])
+
+        with self.assertLogs(logger, level='DEBUG') as logs:
+            InfluxDBError(response=HTTPResponse(body='{"code":"invalid"}'))
+        self.assertEqual(1, len(logs.output))
+        self.assertIn("Cannot find 'message' or 'error'", logs.output[0])
 
     def test_message_get_retry_after(self):
         response = HTTPResponse(reason="too many requests")
