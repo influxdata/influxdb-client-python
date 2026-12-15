@@ -32,10 +32,21 @@ class InfluxDBError(Exception):
         if response.data:
             import json
             try:
-                return json.loads(response.data)["message"]
+                json_data = json.loads(response.data)
             except Exception as e:
                 logger.debug(f"Cannot parse error response to JSON: {response.data}, {e}")
                 return response.data
+
+            if isinstance(json_data, dict):
+                # InfluxDB 2.x uses "message", the InfluxDB 1.x compatibility endpoints use "error"
+                if "message" in json_data:
+                    return json_data["message"]
+                error = json_data.get("error")
+                if isinstance(error, str):
+                    return error
+
+            logger.debug(f"Cannot find 'message' or 'error' in the error response: {response.data}")
+            return response.data
 
         # Header
         for header_key in ["X-Platform-Error-Code", "X-Influx-Error", "X-InfluxDb-Error"]:
