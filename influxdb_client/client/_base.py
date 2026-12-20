@@ -18,7 +18,6 @@ from influxdb_client.client.flux_csv_parser import FluxResponseMetadataMode, Flu
 from influxdb_client.client.flux_table import FluxRecord, TableList, CSVIterator
 from influxdb_client.client.util.date_utils import get_date_helper
 from influxdb_client.client.util.helpers import get_org_query_param
-from influxdb_client.client.warnings import MissingPivotFunction
 from influxdb_client.client.write.dataframe_serializer import DataframeSerializer
 from influxdb_client.rest import _UTF_8_encoding
 
@@ -280,26 +279,26 @@ class _BaseQueryApi(object):
 
     def _to_data_frame_stream(self, data_frame_index, response, query_options=None,
                               response_metadata_mode: FluxResponseMetadataMode = FluxResponseMetadataMode.full,
-                              use_extension_dtypes=False):
+                              use_extension_dtypes=False, query=None):
         """
         Parse HTTP response to DataFrame stream.
 
         :param response: HTTP response from an HTTP client. Expected type: `urllib3.response.HTTPResponse`.
         """
         _parser = self._to_data_frame_stream_parser(data_frame_index, query_options, response, response_metadata_mode,
-                                                    use_extension_dtypes)
+                                                    use_extension_dtypes, query)
         return _parser.generator()
 
     async def _to_data_frame_stream_async(self, data_frame_index, response, query_options=None, response_metadata_mode:
                                           FluxResponseMetadataMode = FluxResponseMetadataMode.full,
-                                          use_extension_dtypes=False):
+                                          use_extension_dtypes=False, query=None):
         """
         Parse HTTP response to DataFrame stream.
 
         :param response: HTTP response from an HTTP client. Expected type: `aiohttp.client_reqrep.ClientResponse`.
         """
         _parser = self._to_data_frame_stream_parser(data_frame_index, query_options, response, response_metadata_mode,
-                                                    use_extension_dtypes)
+                                                    use_extension_dtypes, query)
         return (await _parser.__aenter__()).generator_async()
 
     def _to_tables_parser(self, response, query_options, response_metadata_mode):
@@ -311,11 +310,11 @@ class _BaseQueryApi(object):
                              query_options=query_options, response_metadata_mode=response_metadata_mode)
 
     def _to_data_frame_stream_parser(self, data_frame_index, query_options, response, response_metadata_mode,
-                                     use_extension_dtypes):
+                                     use_extension_dtypes, query=None):
         return FluxCsvParser(response=response, serialization_mode=FluxSerializationMode.dataFrame,
                              data_frame_index=data_frame_index, query_options=query_options,
                              response_metadata_mode=response_metadata_mode,
-                             use_extension_dtypes=use_extension_dtypes)
+                             use_extension_dtypes=use_extension_dtypes, query=query)
 
     def _to_data_frames(self, _generator):
         """Parse stream of DataFrames into expected type."""
@@ -342,7 +341,7 @@ class _BaseQueryApi(object):
             from influxdb_client.client.query_api import QueryOptions
             return QueryOptions(profilers=self._influxdb_client.profilers)
 
-    def _create_query(self, query, dialect=default_dialect, params: dict = None, **kwargs):
+    def _create_query(self, query, dialect=default_dialect, params: dict = None):
         query_options = self._get_query_options()
         profilers = query_options.profilers if query_options is not None else None
         q = Query(query=query, dialect=dialect, extern=_BaseQueryApi._build_flux_ast(params, profilers))
@@ -352,9 +351,6 @@ class _BaseQueryApi(object):
             print("Profiler: query")
             print("===============")
             print(query)
-
-        if kwargs.get('dataframe_query', False):
-            MissingPivotFunction.print_warning(query)
 
         return q
 

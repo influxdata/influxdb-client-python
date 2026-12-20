@@ -296,14 +296,13 @@ class QueryApi(_BaseQueryApi):
         """  # noqa: E501
         org = self._org_param(org)
 
-        response = self._query_api.post_query(org=org, query=self._create_query(query, self.default_dialect, params,
-                                                                                dataframe_query=True),
+        response = self._query_api.post_query(org=org, query=self._create_query(query, self.default_dialect, params),
                                               async_req=False, _preload_content=False, _return_http_data_only=False)
 
         return self._to_data_frame_stream(data_frame_index=data_frame_index,
                                           response=response,
                                           query_options=self._get_query_options(),
-                                          use_extension_dtypes=use_extension_dtypes)
+                                          use_extension_dtypes=use_extension_dtypes, query=query)
 
     def __del__(self):
         """Close QueryAPI."""
