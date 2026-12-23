@@ -45,10 +45,15 @@ async def main():
         """
         Prepare batches from generator
         """
-        batches = rx \
-            .from_iterable(csv_to_generator('vix-daily.csv')) \
-            .pipe(ops.buffer_with_count(500)) \
-            .pipe(ops.map(lambda batch: rx.from_future(asyncio.ensure_future(async_write(batch)))), ops.merge_all())
+        # Schedule each write only when merge has a free slot.
+        def write_batch(batch):
+            return rx.defer(lambda _: asyncio.ensure_future(async_write(batch)))
+
+        batches = rx.from_iterable(csv_to_generator('vix-daily.csv')).pipe(
+            ops.buffer_with_count(500),
+            ops.map(write_batch),
+            ops.merge(max_concurrent=2),
+        )
 
         done = asyncio.Future()
 
