@@ -380,9 +380,12 @@ class TasksApiTest(BaseTest):
         runs = self.tasks_api.get_runs(task.id)
         self.assertGreater(len(runs), 1)
 
-        run = self.tasks_api.retry_run(task_id=runs[0].task_id, run_id=runs[0].id)
+        # InfluxDB can list a still-running task execution first.
+        completed = next((r for r in runs if r.status == "success"), None)
+        self.assertIsNotNone(completed, "Expected a successful run to retry")
+        run = self.tasks_api.retry_run(task_id=completed.task_id, run_id=completed.id)
         self.assertIsNotNone(run)
-        self.assertEqual(run.task_id, runs[0].task_id)
+        self.assertEqual(run.task_id, completed.task_id)
 
         self.assertEqual(run.status, "scheduled")
         self.assertEqual(run.task_id, task.id)
