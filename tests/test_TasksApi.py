@@ -56,7 +56,8 @@ class TasksApiTest(BaseTest):
         user_resource = PermissionResource(type="users")
         create_users = Permission(resource=user_resource, action="write")
 
-        label_resource = PermissionResource(type="labels")
+        label_resource = PermissionResource(org_id=organization.id, type="labels")
+        read_labels = Permission(resource=label_resource, action="read")
         create_labels = Permission(resource=label_resource, action="write")
 
         auth_resource = PermissionResource(type="authorizations")
@@ -70,7 +71,7 @@ class TasksApiTest(BaseTest):
         return self.client.authorizations_api().create_authorization(org_id=organization.id,
                                                                      permissions=[create_task, delete_task, create_org,
                                                                                   read_org, create_users, create_labels,
-                                                                                  create_auth, read_bucket,
+                                                                                  read_labels, create_auth, read_bucket,
                                                                                   write_bucket])
 
     def test_create_task(self):
@@ -379,9 +380,12 @@ class TasksApiTest(BaseTest):
         runs = self.tasks_api.get_runs(task.id)
         self.assertGreater(len(runs), 1)
 
-        run = self.tasks_api.retry_run(task_id=runs[0].task_id, run_id=runs[0].id)
+        # InfluxDB can list a still-running task execution first.
+        completed = next((r for r in runs if r.status == "success"), None)
+        self.assertIsNotNone(completed, "Expected a successful run to retry")
+        run = self.tasks_api.retry_run(task_id=completed.task_id, run_id=completed.id)
         self.assertIsNotNone(run)
-        self.assertEqual(run.task_id, runs[0].task_id)
+        self.assertEqual(run.task_id, completed.task_id)
 
         self.assertEqual(run.status, "scheduled")
         self.assertEqual(run.task_id, task.id)
