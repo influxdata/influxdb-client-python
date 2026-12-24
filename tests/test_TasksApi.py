@@ -58,6 +58,7 @@ class TasksApiTest(BaseTest):
 
         label_resource = PermissionResource(type="labels")
         create_labels = Permission(resource=label_resource, action="write")
+        read_labels = Permission(resource=label_resource, action="read")
 
         auth_resource = PermissionResource(type="authorizations")
         create_auth = Permission(resource=auth_resource, action="write")
@@ -70,8 +71,8 @@ class TasksApiTest(BaseTest):
         return self.client.authorizations_api().create_authorization(org_id=organization.id,
                                                                      permissions=[create_task, delete_task, create_org,
                                                                                   read_org, create_users, create_labels,
-                                                                                  create_auth, read_bucket,
-                                                                                  write_bucket])
+                                                                                  read_labels, create_auth,
+                                                                                  read_bucket, write_bucket])
 
     def test_create_task(self):
         task_name = self.generate_name("it_task")
