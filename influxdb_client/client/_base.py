@@ -488,12 +488,22 @@ class _BaseWriteApi(object):
             self._serialize(serializer.serialize(), write_precision, payload, **kwargs)
         elif hasattr(record, "_asdict"):
             # noinspection PyProtectedMember
-            self._serialize(record._asdict(), write_precision, payload, **kwargs)
+            self._serialize(self._point_from_object(record._asdict(), write_precision, **kwargs),
+                            write_precision, payload, **kwargs)
         elif _HAS_DATACLASS and dataclasses.is_dataclass(record):
-            self._serialize(dataclasses.asdict(record), write_precision, payload, **kwargs)
+            self._serialize(self._point_from_object(dataclasses.asdict(record), write_precision, **kwargs),
+                            write_precision, payload, **kwargs)
         elif isinstance(record, Iterable):
             for item in record:
                 self._serialize(item, write_precision, payload, **kwargs)
+
+    def _point_from_object(self, dictionary, write_precision, **kwargs):
+        """Create a Point from a ``NamedTuple`` or ``dataclass`` record, including the default tags."""
+        from influxdb_client import Point
+        point = Point.from_dict(dictionary, write_precision=write_precision, **kwargs)
+        for key, value in self._point_settings.defaultTags.items():
+            point.tag(key, value)
+        return point
 
 
 # noinspection PyMethodMayBeStatic
