@@ -104,6 +104,22 @@ class DataSerializerTest(unittest.TestCase):
         self.assertEqual(1, len(points))
         self.assertEqual('my\\ measurement note="two ,words" 1', points[0])
 
+    def test_leading_comma_with_literal_backslash_in_measurement(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"A": [None], "note": ["two ,words"]},
+            index=pd.to_datetime([1], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name=r"m\ name")
+
+        self.assertEqual(1, len(points))
+        self.assertEqual('m\\\\ name note="two ,words" 1', points[0])
+
     @unittest.skip('Test big data')
     def test_convert_data_frame(self):
         from influxdb_client.extras import pd, np
