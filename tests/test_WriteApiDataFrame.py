@@ -207,6 +207,38 @@ class DataSerializerTest(unittest.TestCase):
         self.assertEqual("measurement status=False 1586046600000000000",
                          points[1])
 
+    def test_rejects_odd_backslashes_in_field_key(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame({r"a\ b": [1]})
+
+        with self.assertRaisesRegex(ValueError, "field key.*odd number of backslashes"):
+            data_frame_to_list_of_points(data_frame=data_frame,
+                                          point_settings=PointSettings(),
+                                          data_frame_measurement_name='measurement')
+
+    def test_ignores_odd_backslashes_in_empty_field(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame({r"a\ b": [None]})
+
+        points = data_frame_to_list_of_points(data_frame=data_frame,
+                                              point_settings=PointSettings(),
+                                              data_frame_measurement_name='measurement')
+
+        self.assertEqual([], points)
+
+    def test_escapes_valid_spaces_and_backslashes_in_field_key(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame({r"a\\ b": [1], "c d": [2]})
+
+        points = data_frame_to_list_of_points(data_frame=data_frame,
+                                              point_settings=PointSettings(),
+                                              data_frame_measurement_name='measurement')
+
+        self.assertEqual([r"measurement a\\\ b=1i,c\ d=2i 0"], points)
+
     def test_escaping_measurement(self):
         from influxdb_client.extras import pd, np
 
