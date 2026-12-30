@@ -54,6 +54,90 @@ class DataFrameWriteTest(BaseTest):
 
 
 class DataSerializerTest(unittest.TestCase):
+    def test_leading_comma_removal_preserves_field_values(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"A": [1.0, None], "note": ["two ,words", "next ,word"]},
+            index=pd.to_datetime([1, 2], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name="m")
+
+        self.assertEqual(2, len(points))
+        self.assertEqual('m A=1.0,note="two ,words" 1', points[0])
+        self.assertEqual('m note="next ,word" 2', points[1])
+
+    def test_leading_comma_removed_before_non_ascii_and_underscore_keys(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"A": [None, None], "_note": ["two ,words", "x"], "é": ["y", "z"]},
+            index=pd.to_datetime([1, 2], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name="m")
+
+        self.assertEqual(2, len(points))
+        self.assertEqual('m _note="two ,words",é="y" 1', points[0])
+        self.assertEqual('m _note="x",é="z" 2', points[1])
+
+    def test_leading_comma_with_escaped_space_in_measurement(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"A": [None], "note": ["two ,words"]},
+            index=pd.to_datetime([1], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name="my measurement")
+
+        self.assertEqual(1, len(points))
+        self.assertEqual('my\\ measurement note="two ,words" 1', points[0])
+
+    def test_leading_comma_with_literal_backslash_in_measurement(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"A": [None], "note": ["two ,words"]},
+            index=pd.to_datetime([1], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name=r"m\ name")
+
+        self.assertEqual(1, len(points))
+        self.assertEqual('m\\\\ name note="two ,words" 1', points[0])
+
+    def test_leading_comma_with_escaped_trailing_space_and_tag(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"_tag": ["v", "v"], "A": [1.0, None], "b": [2, 3]},
+            index=pd.to_datetime([1, 2], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name="m ",
+            data_frame_tag_columns={"_tag"})
+
+        self.assertEqual(2, len(points))
+        self.assertEqual('m\\ ,_tag=v A=1.0,b=2i 1', points[0])
+        self.assertEqual('m\\ ,_tag=v b=3i 2', points[1])
+
     @unittest.skip('Test big data')
     def test_convert_data_frame(self):
         from influxdb_client.extras import pd, np
