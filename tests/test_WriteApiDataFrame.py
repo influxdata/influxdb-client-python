@@ -120,6 +120,24 @@ class DataSerializerTest(unittest.TestCase):
         self.assertEqual(1, len(points))
         self.assertEqual('m\\\\ name note="two ,words" 1', points[0])
 
+    def test_leading_comma_with_escaped_trailing_space_and_tag(self):
+        from influxdb_client.extras import pd
+
+        data_frame = pd.DataFrame(
+            {"_tag": ["v", "v"], "A": [1.0, None], "b": [2, 3]},
+            index=pd.to_datetime([1, 2], unit="ns"),
+        )
+
+        points = data_frame_to_list_of_points(
+            data_frame=data_frame,
+            point_settings=PointSettings(),
+            data_frame_measurement_name="m ",
+            data_frame_tag_columns={"_tag"})
+
+        self.assertEqual(2, len(points))
+        self.assertEqual('m\\ ,_tag=v A=1.0,b=2i 1', points[0])
+        self.assertEqual('m\\ ,_tag=v b=3i 2', points[1])
+
     @unittest.skip('Test big data')
     def test_convert_data_frame(self):
         from influxdb_client.extras import pd, np
