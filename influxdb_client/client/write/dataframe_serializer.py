@@ -9,7 +9,8 @@ import math
 import re
 
 from influxdb_client import WritePrecision
-from influxdb_client.client.write.point import _ESCAPE_KEY, _ESCAPE_STRING, _ESCAPE_MEASUREMENT, DEFAULT_WRITE_PRECISION
+from influxdb_client.client.write.point import (_ESCAPE_KEY, _ESCAPE_STRING, _ESCAPE_MEASUREMENT,
+                                                _escape_field_key, DEFAULT_WRITE_PRECISION)
 
 logger = logging.getLogger('influxdb_client.client.write.dataframe_serializer')
 
@@ -156,7 +157,6 @@ class DataframeSerializer:
         for index, (key, value) in columns:
             key = str(key)
             key_format = f'{{keys[{len(keys)}]}}'
-            keys.append(key.translate(_ESCAPE_KEY))
             # The field index is one more than the column index because the
             # time index is at column zero in the finally zipped-together
             # result columns.
@@ -164,6 +164,7 @@ class DataframeSerializer:
             val_format = f'p[{field_index}]'
 
             if key in data_frame_tag_columns:
+                keys.append(key.translate(_ESCAPE_KEY))
                 # This column is a tag column.
                 if null_columns.iloc[index]:
                     key_value = f"""{{
@@ -179,6 +180,10 @@ class DataframeSerializer:
                 continue
 
             # This column is a field column.
+            escaped_key = (_escape_field_key(key) if data_frame.iloc[:, index].notna().any()
+                           else key.translate(_ESCAPE_KEY))
+            keys.append(escaped_key)
+
             # Note: no comma separator is needed for the first field.
             # It's important to omit it because when the first
             # field column has no nulls, we don't run the comma-removal
